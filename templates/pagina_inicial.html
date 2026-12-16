@@ -158,6 +158,33 @@
                 <button type="button" id="btn-salvar-perfil" style="margin-top: 25px; width: 100%;">
                     Salvar Horários
                 </button>
+
+                <!-- SEÇÃO 3: BLOQUEIO DE DATAS ESPECÍFICAS (FERIADOS / FOLGAS) -->
+                <div style="margin-top: 35px; padding-top: 25px; border-top: 1px solid #e2e8f0;">
+                    <h3 class="titulo-sessao-perfil">Bloqueio de Datas Específicas</h3>
+                    <p style="font-size: 13px; color: #64748b; margin-bottom: 12px;">
+                        Bloqueie feriados, férias ou dias pontuais em que não haverá atendimento (ex: 25/12).
+                    </p>
+
+                    <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;">
+                        <div class="input-wrapper" style="flex: 1; min-width: 180px; margin: 0;">
+                            <i class="ph ph-calendar-x"></i>
+                            <input type="text" id="input-data-bloqueio" placeholder="Escolha a data...">
+                        </div>
+                        <div class="input-wrapper" style="flex: 2; min-width: 200px; margin: 0;">
+                            <i class="ph ph-note-pencil"></i>
+                            <input type="text" id="input-motivo-bloqueio" placeholder="Motivo (opcional, ex: Natal)">
+                        </div>
+                    </div>
+
+                    <button type="button" id="btn-adicionar-bloqueio" class="btn-selecionar-barbearia" style="width: 100%; margin-bottom: 18px;">
+                        + Bloquear Data
+                    </button>
+
+                    <div id="lista-datas-bloqueadas" style="display: flex; flex-direction: column; gap: 8px;">
+                        <!-- Datas bloqueadas aparecerão aqui -->
+                    </div>
+                </div>
             </form>
         </section>
         
