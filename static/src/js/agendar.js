@@ -15,7 +15,8 @@ document.addEventListener('DOMContentLoaded', async function() {
         locale: "pt",               // Deixa os meses e dias em português
         dateFormat: "Y-m-d",        // O formato secreto que o Python/Banco recebe (ex: 2026-10-01)
         altInput: true,             // Habilita o "campo alternativo" visual para o utilizador
-        altFormat: "d/m/Y",         // O formato bonito que aparece na tela para o brasileiro (ex: 01/10/2026)
+        altFormat: "d/m/Y",       // O formato bonito que aparece na tela para o brasileiro (ex: 01/10/2026)
+        disableMobile: true,
         disable: [],                
     });
 
@@ -52,11 +53,13 @@ selectBarbeiro.addEventListener('change', async function() {
 
         if (dados.sucesso) {
             diasTrabalhoBarbeiro = dados.disponibilidade.map(item => Number(item.dia_semana));
+            const datasBloqueadas = dados.datas_bloqueadas || [];
 
             // ==========================================
             // A MAGIA ACONTECE AQUI: Bloqueando os dias no calendário!
             // ==========================================
             calendario.set("disable", [
+                ...datasBloqueadas,
                 function(dataDoCalendario) {
                     const dia = dataDoCalendario.getDay();
                     // Se o dia do calendário NÃO estiver na lista de trabalho, return true (DESATIVA)
@@ -189,7 +192,7 @@ if (formAgendar) {
 
                 if (telBarbeiroLimpo) {
                     const numeroWhatsapp = telBarbeiroLimpo.startsWith('55') ? telBarbeiroLimpo : `55${telBarbeiroLimpo}`;
-                    const texto = `Olá! Agendei meu horário com você na ${nomeBarbeiro} para o dia *${dataFormatada}* às *${hora}*.`;
+                    const texto = `Olá! Agendei meu horário com você pelo app CorteFácil para o dia *${dataFormatada}* às *${hora}*.`;
                     btnWhatsapp.href = `https://wa.me/${numeroWhatsapp}?text=${encodeURIComponent(texto)}`;
                     btnWhatsapp.style.display = 'inline-block';
                 } else {
@@ -236,12 +239,74 @@ function renderizarListaAgendamentos(agendamentos, containerDestino) {
     }
 
     containerDestino.innerHTML = agendamentos.map(item => `
-        <div style="border: 1px solid rgba(255,255,255,0.2); border-radius: 10px; padding: 12px 15px; margin-bottom: 10px; text-align: left;">
+        <div class="card-agendamento-item" style="border: 1px solid rgba(255,255,255,0.2); border-radius: 10px; padding: 12px 15px; margin-bottom: 10px; text-align: left;">
             <div style="font-weight: 600; font-size: 1rem;">📅 ${item.data} às ${item.hora}</div>
-            <div style="font-size: 0.9rem; opacity: 0.85; margin-top: 4px;">Barbeiro: ${item.barbeiro}</div>
+            <div style="font-size: 0.9rem; opacity: 0.85; margin-top: 4px;">✂️ Profissional: ${item.barbeiro}</div>
+            <button type="button" 
+                    class="btn-cancelar-horario" 
+                    data-id="${item.id}" 
+                    data-resumo="${item.data} às ${item.hora}"
+                    style="margin-top: 10px; width: 100%; background-color: #dc3545; color: #fff; border: none; border-radius: 8px; padding: 8px 12px; font-size: 0.88rem; font-weight: 600; cursor: pointer;">
+                Cancelar horário
+            </button>
         </div>
     `).join('');
 }
+
+document.getElementById('resultado-consulta').addEventListener('click', async function(evento) {
+    const botaoCancelar = evento.target.closest('.btn-cancelar-horario');
+    if (!botaoCancelar) return;
+
+    const agendamentoId = botaoCancelar.dataset.id;
+    const resumoHorario = botaoCancelar.dataset.resumo;
+    const telefoneLimpo = document.getElementById('telefone-consulta').value.replace(/\D/g, '');
+
+    // Confirmação para evitar cancelamento acidental no toque
+    const confirmou = confirm(`Tem certeza que deseja cancelar o horário do dia ${resumoHorario}?`);
+    if (!confirmou) return;
+
+    botaoCancelar.textContent = 'Cancelando...';
+    botaoCancelar.disabled = true;
+
+    try {
+        const resposta = await fetch(`${BASE_URL}/api/agendamentos/cancelar`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                id: agendamentoId,
+                telefone: telefoneLimpo
+            })
+        });
+
+        const dados = await resposta.json();
+
+        if (dados.sucesso) {
+            // Remove o cartão cancelado da tela
+            const card = botaoCancelar.closest('.card-agendamento-item');
+            if (card) card.remove();
+
+            // Reseta o cache da verificação automática do formulário
+            ultimoTelefoneVerificado = '';
+
+            // Se não sobrou nenhum cartão na tela, exibe a mensagem de lista vazia
+            const container = document.getElementById('resultado-consulta');
+            if (container.querySelectorAll('.card-agendamento-item').length === 0) {
+                renderizarListaAgendamentos([], container);
+            }
+
+            alert('✅ ' + dados.mensagem);
+        } else {
+            alert('❌ ' + dados.mensagem);
+            botaoCancelar.textContent = 'Cancelar horário';
+            botaoCancelar.disabled = false;
+        }
+    } catch (erro) {
+        console.error("Erro ao cancelar agendamento:", erro);
+        alert("Erro de conexão ao tentar cancelar. Tente novamente.");
+        botaoCancelar.textContent = 'Cancelar horário';
+        botaoCancelar.disabled = false;
+    }
+});
 
 // ==========================================
 // 6. GATILHO AUTOMÁTICO NO CAMPO DE TELEFONE

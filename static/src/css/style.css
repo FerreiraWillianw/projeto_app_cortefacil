@@ -155,7 +155,7 @@ input#confirmar-senha {
     color: var(--primary-color);
 }
 
-button[type="submit"], #btn-validar-codigo {
+button[type="submit"], #btn-validar-codigo, .btn-confirmar {
     width: 100%;
     padding: 14px;
     background-color: var(--primary-color);
@@ -169,7 +169,7 @@ button[type="submit"], #btn-validar-codigo {
     transition: background-color 0.2s;
 }
 
-button[type="submit"]:hover, #btn-validar-codigo:hover {
+button[type="submit"]:hover, #btn-validar-codigo:hover, .btn-confirmar:hover {
     background-color: #3d52d5;
 }
 

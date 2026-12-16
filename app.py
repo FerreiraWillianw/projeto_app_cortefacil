@@ -376,6 +376,15 @@ def buscar_disponibilidade(barbeiro_id):
         cursor.execute(comando_sql, (barbeiro_id,))
         registros = cursor.fetchall()
 
+        # 2. Busca as datas específicas bloqueadas (de hoje pra frente)
+        cursor.execute("""
+            SELECT id, TO_CHAR(data_bloqueada, 'YYYY-MM-DD'), TO_CHAR(data_bloqueada, 'DD/MM/YYYY'), COALESCE(motivo, '')
+            FROM datas_bloqueadas
+            WHERE barbeiro_id = %s AND data_bloqueada >= CURRENT_DATE
+            ORDER BY data_bloqueada ASC;
+        """, (barbeiro_id,))
+        registros_bloqueios = cursor.fetchall();
+
         cursor.close()
         conexao.close()
 
@@ -396,9 +405,17 @@ def buscar_disponibilidade(barbeiro_id):
                 "turno2_fim": t2_fim
             })
 
+        datas_bloqueadas = [b[1] for b in registros_bloqueios]
+        bloqueios_detalhados = [
+            {"id": b[0], "data": b[1], "data_br": b[2], "motivo": b[3]}
+            for b in registros_bloqueios
+        ]
+
         return jsonify({
             "sucesso": True, 
-            "disponibilidade": dias_permitidos
+            "disponibilidade": dias_permitidos,
+            "datas_bloqueadas": datas_bloqueadas,
+            "bloqueios": bloqueios_detalhados
         }), 200
 
     except Exception as erro:
@@ -427,6 +444,20 @@ def buscar_horarios(barbeiro_id):
         conexao = psycopg2.connect(db_url)
         cursor = conexao.cursor()
 
+        # ==============================================================
+        # NOVO BLOCO: TRAVA DE DATA BLOQUEADA (FERIADOS / FOLGAS)
+        # ==============================================================
+        cursor.execute("""
+            SELECT 1 FROM datas_bloqueadas
+            WHERE barbeiro_id = %s AND data_bloqueada = %s
+        """, (barbeiro_id, data_str))
+
+        if cursor.fetchone():
+            cursor.close()
+            conexao.close()
+            return jsonify({"sucesso": True, "horarios": []}), 200
+        # ==============================================================
+
         # 2. Buscar o horário de expediente (OS DOIS TURNOS) do barbeiro neste dia
         cursor.execute("""
             SELECT turno1_inicio, turno1_fim, turno2_inicio, turno2_fim
@@ -449,7 +480,9 @@ def buscar_horarios(barbeiro_id):
         cursor.execute("""
             SELECT hora_agendamento
             FROM agendamentos
-            WHERE barbeiro_id = %s AND data_agendamento = %s AND status != 'cancelado'
+            WHERE barbeiro_id = %s 
+              AND data_agendamento = %s 
+              AND COALESCE(status, '') != 'cancelado'
         """, (barbeiro_id, data_str))
         ocupados_banco = cursor.fetchall()
 
@@ -462,42 +495,33 @@ def buscar_horarios(barbeiro_id):
             hora_formatada = ocupado[0].strftime('%H:%M')
             horarios_ocupados.append(hora_formatada)
 
-        # 4. A FÁBRICA DE HORÁRIOS (De 30 em 30 minutos)
+        # 4. A FÁBRICA DE HORÁRIOS
         horarios_livres = []
 
-        # ======================================================
-        # FUNÇÃO AJUDANTE: Cria os intervalos para um turno específico
-        # ======================================================
         def gerar_intervalos_do_turno(inicio_banco, fim_banco):
-            # Se o turno estiver vazio (ex: turno 2 nulo), ignoramos em segurança
             if not inicio_banco or not fim_banco:
                 return
             
-            # Juntamos a data escolhida com a hora para o Python conseguir fazer matemática
             hora_atual = datetime.combine(data_obj, inicio_banco)
             hora_final = datetime.combine(data_obj, fim_banco)
 
-            # Enquanto a hora atual for menor que a hora de saída do turno...
             while hora_atual < hora_final:
                 hora_texto = hora_atual.strftime('%H:%M')
                 
-                # Se este horário NÃO estiver na lista de ocupados, é livre!
                 if hora_texto not in horarios_ocupados:
                     horarios_livres.append(hora_texto)
                 
-                # Dá um salto de 30 minutos para fabricar o próximo botão
                 hora_atual += timedelta(minutes=60)
 
         # 5. LIGAMOS A MÁQUINA DUAS VEZES!
-        gerar_intervalos_do_turno(t1_inicio, t1_fim) # Fabrica os horários da Manhã
-        gerar_intervalos_do_turno(t2_inicio, t2_fim) # Fabrica os horários da Tarde (se existirem)
+        gerar_intervalos_do_turno(t1_inicio, t1_fim)
+        gerar_intervalos_do_turno(t2_inicio, t2_fim)
 
         return jsonify({"sucesso": True, "horarios": horarios_livres}), 200
 
     except Exception as erro:
         print("ERRO AO GERAR HORÁRIOS:", erro)
         return jsonify({"sucesso": False, "mensagem": "Erro interno no servidor."}), 500
-
 
 # ==============================================================
 # ROTA 9: SALVAR O AGENDAMENTO NO BANCO DE DADOS
@@ -772,6 +796,113 @@ def consultar_agendamentos_cliente():
     except Exception as erro:
         print("ERRO AO CONSULTAR AGENDAMENTOS:", erro)
         return jsonify({"sucesso": False, "mensagem": "Erro ao consultar horários."}), 500
+
+# ==============================================================
+# ROTA 12: CANCELAR AGENDAMENTO PELO CLIENTE
+# ==============================================================
+@app.route('/api/agendamentos/cancelar', methods=['POST'])
+def cancelar_agendamento_cliente():
+    dados = request.get_json()
+    agendamento_id = dados.get('id')
+    telefone = str(dados.get('telefone', '')).strip()
+
+    if not agendamento_id or not telefone:
+        return jsonify({"sucesso": False, "mensagem": "Dados incompletos para cancelar."}), 400
+
+    try:
+        conexao = psycopg2.connect(db_url)
+        cursor = conexao.cursor()
+
+        # Atualiza para 'cancelado' apenas se o ID pertencer ao telefone informado
+        comando_sql = """
+            UPDATE agendamentos
+            SET status = 'cancelado'
+            WHERE id = %s
+              AND telefone_cliente = %s
+              AND COALESCE(status, '') <> 'cancelado'
+        """
+        cursor.execute(comando_sql, (agendamento_id, telefone))
+        linhas_afetadas = cursor.rowcount
+        conexao.commit()
+
+        cursor.close()
+        conexao.close()
+
+        if linhas_afetadas == 0:
+            return jsonify({"sucesso": False, "mensagem": "Agendamento não encontrado ou já cancelado."}), 404
+
+        return jsonify({"sucesso": True, "mensagem": "Horário cancelado com sucesso!"}), 200
+
+    except Exception as erro:
+        print("ERRO AO CANCELAR AGENDAMENTO:", erro)
+        return jsonify({"sucesso": False, "mensagem": "Erro interno ao tentar cancelar o horário."}), 500
+
+# ==============================================================
+# ROTA: BLOQUEAR UMA DATA ESPECÍFICA
+# ==============================================================
+@app.route('/api/barbeiros/<int:barbeiro_id>/bloqueios', methods=['POST'])
+def criar_bloqueio_data(barbeiro_id):
+    dados = request.get_json()
+    data_bloqueada = dados.get('data')
+    motivo = (dados.get('motivo') or '').strip()
+
+    if not data_bloqueada:
+        return jsonify({"sucesso": False, "mensagem": "Selecione uma data para bloquear."}), 400
+
+    try:
+        conexao = psycopg2.connect(db_url)
+        cursor = conexao.cursor()
+
+        # Verifica se já existem clientes marcados nesse dia para avisar o barbeiro
+        cursor.execute("""
+            SELECT COUNT(*) FROM agendamentos
+            WHERE barbeiro_id = %s 
+              AND data_agendamento = %s 
+              AND COALESCE(status, '') = 'pendente'
+        """, (barbeiro_id, data_bloqueada))
+        qtd_clientes = cursor.fetchone()[0]
+
+        cursor.execute("""
+            INSERT INTO datas_bloqueadas (barbeiro_id, data_bloqueada, motivo)
+            VALUES (%s, %s, %s)
+        """, (barbeiro_id, data_bloqueada, motivo if motivo else None))
+
+        conexao.commit()
+        cursor.close()
+        conexao.close()
+
+        return jsonify({
+            "sucesso": True,
+            "mensagem": "Data bloqueada com sucesso!",
+            "clientes_afetados": qtd_clientes
+        }), 201
+
+    except psycopg2.errors.UniqueViolation:
+        return jsonify({"sucesso": False, "mensagem": "Esta data já está bloqueada."}), 409
+    except Exception as erro:
+        print("ERRO AO BLOQUEAR DATA:", erro)
+        return jsonify({"sucesso": False, "mensagem": "Erro interno ao bloquear data."}), 500
+
+
+# ==============================================================
+# ROTA: REMOVER BLOQUEIO DE DATA (DESBLOQUEAR)
+# ==============================================================
+@app.route('/api/bloqueios/<int:bloqueio_id>', methods=['DELETE'])
+def remover_bloqueio_data(bloqueio_id):
+    try:
+        conexao = psycopg2.connect(db_url)
+        cursor = conexao.cursor()
+
+        cursor.execute("DELETE FROM datas_bloqueadas WHERE id = %s", (bloqueio_id,))
+        conexao.commit()
+
+        cursor.close()
+        conexao.close()
+
+        return jsonify({"sucesso": True, "mensagem": "Data desbloqueada com sucesso!"}), 200
+    except Exception as erro:
+        print("ERRO AO REMOVER BLOQUEIO:", erro)
+        return jsonify({"sucesso": False, "mensagem": "Erro interno ao desbloquear data."}), 500
 
 # ==============================================================
 # ROTA DE MONITORAMENTO (UPTIME ROBOT)
