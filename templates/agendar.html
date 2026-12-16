@@ -5,26 +5,40 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Agendar Horário - CorteFácil</title>
 
-    <!-- Importando a Fonte 'Poppins' -->
+    <!-- Fonte 'Poppins' -->
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600&display=swap" rel="stylesheet">
     
-    <!-- Importando a biblioteca de ícones da Phosphor Icons -->
+    <!-- Ícones Phosphor Icons -->
     <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/regular/style.css" />
 
-    <!-- Importando o CSS do Flatpickr (Calendário) -->
+    <!-- CSS do Flatpickr (Calendário) -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     
-    <!-- 1. CSS ATUALIZADO: Usando a fórmula mágica do Flask -->
+    <!-- CSS do projeto -->
     <link rel="stylesheet" href="{{ url_for('static', filename='src/css/style.css') }}">
 </head>
 <body>
-    <!-- 2. IMAGEM ATUALIZADA: Aponta para a pasta static corretamente -->
     <img src="{{ url_for('static', filename='src/assets/logo-topo.png') }}" alt="Logo CorteFácil" class="logo-topo">
 
     <div id="login-container">
-        <h2>Agendar Horário</h2>
-        <p style="margin-bottom: 20px;">Preencha os seus dados para agendar o horário.</p>
+        <h2 id="titulo-pagina">Agendar Horário</h2>
+        <p id="subtitulo-pagina" style="margin-bottom: 20px;">Preencha os seus dados para agendar o horário.</p>
 
+        <!-- AVISO AUTOMÁTICO: Aparece se o telefone digitado já tiver corte marcado -->
+        <div id="aviso-agendamento-existente" style="display: none; background-color: #fff3cd; color: #5c4500; border: 1px solid #ffecb5; border-radius: 10px; padding: 15px; margin-bottom: 18px; text-align: left;">
+            <p style="font-weight: 600; margin-bottom: 6px;">⚠️ Você já tem um horário marcado!</p>
+            <p id="texto-aviso-existente" style="font-size: 0.92rem; line-height: 1.5; margin-bottom: 12px;"></p>
+            <div style="display: flex; flex-direction: column; gap: 8px;">
+                <button type="button" id="btn-manter-horario" style="background-color: #198754; color: #fff; border: none; border-radius: 8px; padding: 10px; font-weight: 600; cursor: pointer;">
+                    Manter meu horário atual
+                </button>
+                <button type="button" id="btn-continuar-novo" style="background-color: transparent; color: #5c4500; border: 1px solid #5c4500; border-radius: 8px; padding: 8px; font-size: 0.88rem; cursor: pointer;">
+                    Agendar um novo horário mesmo assim
+                </button>
+            </div>
+        </div>
+
+        <!-- FORMULÁRIO PRINCIPAL DE AGENDAMENTO -->
         <form id="form-agendar">
             <div class="input-wrapper">
                 <i class="ph ph-user"></i>
@@ -46,7 +60,6 @@
 
             <div class="input-wrapper">
                 <i class="ph ph-calendar-blank"></i>
-                <!-- Campo de data mantido como text para o Flatpickr funcionar -->
                 <input type="text" id="data-agendamento" placeholder="Escolha a data..." required>
             </div>
 
@@ -60,15 +73,60 @@
             
             <button type="submit" id="btn-agendar" class="btn-selecionar-barbearia">Confirmar Agendamento</button>
         </form>
+
+        <!-- BOTÃO PARA ABRIR A CONSULTA DE HORÁRIOS -->
+        <div id="rodape-consulta" style="margin-top: 18px; text-align: center;">
+            <button type="button" id="btn-abrir-consulta" style="background: transparent; border: none; color: inherit; text-decoration: underline; cursor: pointer; font-size: 0.92rem; opacity: 0.85;">
+                Já agendou? Consultar meus horários
+            </button>
+        </div>
+
+        <!-- SEÇÃO DE CONSULTA MANUAL DE HORÁRIOS FUTUROS -->
+        <div id="secao-consulta" style="display: none;">
+            <div class="input-wrapper">
+                <i class="ph ph-phone"></i>
+                <input type="tel" id="telefone-consulta" placeholder="Digite seu telefone (Whatsapp)" maxlength="15">
+            </div>
+
+            <button type="button" id="btn-buscar-horarios" class="btn-selecionar-barbearia">
+                Buscar meus horários
+            </button>
+
+            <div id="resultado-consulta" style="margin-top: 18px;"></div>
+
+            <div style="margin-top: 16px; text-align: center;">
+                <button type="button" id="btn-voltar-agendar" style="background: transparent; border: none; color: inherit; text-decoration: underline; cursor: pointer; font-size: 0.92rem; opacity: 0.85;">
+                    Voltar para agendar horário
+                </button>
+            </div>
+        </div>
+
+        <!-- TELA DE CONFIRMAÇÃO PÓS-AGENDAMENTO (COM WHATSAPP) -->
+        <div id="tela-sucesso" style="display: none; text-align: center;">
+            <h2 style="margin-bottom: 10px;">✅ Horário Agendado!</h2>
+            <p id="resumo-sucesso" style="margin: 15px 0; line-height: 1.7;"></p>
+            <p style="font-size: 0.9rem; margin-bottom: 18px; opacity: 0.9;">
+                Toque no botão abaixo para enviar o comprovante e deixar o horário salvo no seu WhatsApp:
+            </p>
+            <a id="btn-whatsapp-comprovante" href="#" target="_blank" rel="noopener noreferrer"
+               class="btn-selecionar-barbearia"
+               style="display: inline-block; text-decoration: none; background-color: #25D366; color: #fff; margin-bottom: 14px;">
+                Salvar comprovante no WhatsApp
+            </a>
+            <br>
+            <button type="button" onclick="window.location.reload()"
+                    style="background: transparent; border: none; color: inherit; cursor: pointer; text-decoration: underline; margin-top: 8px; opacity: 0.8;">
+                Fazer novo agendamento
+            </button>
+        </div>
     </div>
 
-    <!-- Scripts Externos (Não usamos url_for porque vêm da internet) -->
+    <!-- Scripts Externos -->
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/pt.js"></script>
     
-    <!-- 3. JAVASCRIPTS ATUALIZADOS: Usando a fórmula do Flask para os seus scripts locais -->
+    <!-- Scripts Locais -->
     <script src="{{ url_for('static', filename='src/js/components/formatador_telefone.js') }}"></script>
     <script src="{{ url_for('static', filename='src/js/agendar.js') }}"></script>
-    
 </body>
 </html>

@@ -530,12 +530,22 @@ def criar_agendamento():
 
         # Executamos o comando substituindo os %s pelos dados reais
         cursor.execute(comando_sql, (barbeiro_id, nome, telefone, data_agendamento, hora_agendamento))
+
+        # 3. Busca o telefone do barbeiro para o botão de Whatsapp no JS
+        cursor.execute("SELECT telefone FROM barbeiros WHERE id = %s", (barbeiro_id,))
+        resultado_barbeiro = cursor.fetchone()
+        telefone_barbeiro = resultado_barbeiro[0] if resultado_barbeiro else ""
+
         conexao.commit() # O commit é o que realmente "salva" a alteração no banco
         
         cursor.close()
         conexao.close()
 
-        return jsonify({"sucesso": True, "mensagem": "Agendamento realizado com sucesso! Esperamos por você."}), 201
+        return jsonify({
+            "sucesso": True, 
+            "mensagem": "Agendamento realizado com sucesso! Esperamos por você.",
+            "telefone_barbeiro": telefone_barbeiro
+            }), 201
         
     except Exception as erro:
         print("ERRO AO SALVAR AGENDAMENTO:", erro)
@@ -707,6 +717,61 @@ def atualizar_perfil(barbeiro_id):
     except Exception as erro:
         print(f"ERRO AO ATUALIZAR HORÁRIOS: {erro}")
         return jsonify({"sucesso": False, "mensagem": "Erro interno no servidor ao tentar guardar."}), 500
+
+# ==============================================================
+# ROTA 10: CONSULTAR AGENDAMENTOS FUTUROS DO CLIENTE
+# ==============================================================
+@app.route('/api/agendamentos/consultar', methods=["GET"])
+def consultar_agendamentos_cliente():
+    telefone = request.args.get('telefone', '').strip()
+
+    if not telefone:
+        return jsonify({"sucesso": False, "mensagem": "Telefone não informado."}), 400
+
+    try:
+        conexao = psycopg2.connect(db_url)
+        cursor = conexao.cursor()
+
+        # Usa o fuso de São Paulo para evitar diferenã de 3h em servidores na nuvem (UTC)
+        comando_sql = """
+            SELECT 
+                a.id,
+                TO_CHAR(a.data_agendamento, 'DD/MM/YYYY') AS data_formatada,
+                TO_CHAR(a.hora_agendamento::time, 'HH24:MI') AS hora_formatada,
+                b.nome AS nome_barbeiro
+            FROM agendamentos a
+            JOIN barbeiros b ON b.id = a.barbeiro_id
+            WHERE a.telefone_cliente = %s
+              AND COALESCE(a.status, '') <> 'cancelado'
+              AND (
+                  a.data_agendamento > (NOW() AT TIME ZONE 'America/Sao_Paulo')::date
+                  OR (
+                      a.data_agendamento = (NOW() AT TIME ZONE 'America/Sao_Paulo')::date
+                      AND a.hora_agendamento::time >= (NOW() AT TIME ZONE 'America/Sao_Paulo')::time
+                  )
+              )
+            ORDER BY a.data_agendamento ASC, a.hora_agendamento::time ASC
+        """
+
+        cursor.execute(comando_sql, (telefone,))
+        registros = cursor.fetchall()
+
+        cursor.close()
+        conexao.close()
+
+        agendamentos = []
+        for item in registros:
+            agendamentos.append({
+                "id": item[0],
+                "data": item[1],
+                "hora": item[2],
+                "barbeiro": item[3]
+            })
+        return jsonify({"sucesso": True, "agendamentos": agendamentos}), 200
+
+    except Exception as erro:
+        print("ERRO AO CONSULTAR AGENDAMENTOS:", erro)
+        return jsonify({"sucesso": False, "mensagem": "Erro ao consultar horários."}), 500
 
 # ==============================================================
 # ROTA DE MONITORAMENTO (UPTIME ROBOT)

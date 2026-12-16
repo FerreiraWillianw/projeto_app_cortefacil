@@ -173,16 +173,41 @@ if (formAgendar) {
 
             const dadosResposta = await resposta.json();
 
-            // 3. Tratamos a resposta do Python
-            if (dadosResposta.sucesso === true) {
-                alert('✅ ' + dadosResposta.mensagem);
-                // Sucesso! Recarregamos a página para limpar o formulário para um próximo cliente
-                window.location.reload(); 
-            } else {
+           if (dadosResposta.sucesso == true) {
+                const nomeBarbeiro = selectBarbeiro.options[selectBarbeiro.selectedIndex].text;
+                const dataFormatada = data.split('-').reverse().join('/');
+
+                // Preenche o resume na tela de sucesso
+                document.getElementById('resumo-sucesso').innerHTML = `
+                    <strong>Barbeiro:</strong> ${nomeBarbeiro}<br>
+                    <strong>Data:</strong> ${dataFormatada}<br> às ${hora}
+                `;
+
+                // Monta o link do whatsapp com o número do barbeiro vindo do banco
+                const telBarbeiroLimpo = String(dadosResposta.telefone_barbeiro || '').replace(/\D/g, '');
+                const btnWhatsapp = document.getElementById('btn-whatsapp-comprovante');
+
+                if (telBarbeiroLimpo) {
+                    const numeroWhatsapp = telBarbeiroLimpo.startsWith('55') ? telBarbeiroLimpo : `55${telBarbeiroLimpo}`;
+                    const texto = `Olá! Agendei meu horário com você na ${nomeBarbeiro} para o dia *${dataFormatada}* às *${hora}*.`;
+                    btnWhatsapp.href = `https://wa.me/${numeroWhats}?text=${encodeURIComponent(texto)}`;
+                    btnWhatsapp.style.display = 'inline-block';
+                } else {
+                    btnWhatsapp.style.display = 'none';
+                }
+
+                // Esconde o formulário e exibe a tela de confirmação
+                document.getElementById('titulo-pagina').style.display = 'none';
+                document.getElementById('subtitulo-pagina').style.display = 'none';
+                document.getElementById('aviso-agendamento-existente').style.display = 'none';
+                formAgendar.style.display = 'none';
+                document.getElementById('rodape-consulta').style.display = 'none';
+                document.getElementById('tela-sucesso').style.display = 'block';
+           } else {
                 alert('❌ ' + dadosResposta.mensagem);
                 btnAgendar.textContent = 'Confirmar Agendamento';
                 btnAgendar.disabled = false;
-            }
+           }
         } catch (erro) {
             console.error("Erro ao agendar:", erro);
             alert("Erro de conexão com o servidor. Tente novamente.");
@@ -191,3 +216,154 @@ if (formAgendar) {
         }
     });
 }
+
+// ==========================================
+// 5. FUNÇÃO REUTILIZÁVEL DE CONSULTA NO BANCO
+// ==========================================
+async function buscarAgendamentosPorTelefone(telefoneLimpo) {
+    const resposta = await fetch(`${BASE_URL}/api/agendamentos/consultar?telefone=${telefoneLimpo}`);
+    return await resposta.json();
+}
+
+function renderizarListaAgendamentos(agendamentos, containerDestino) {
+    if (!agendamentos || agendamentos.length === 0) {
+        containerDestino.innerHTML = `
+            <p style="text-align: center; opacity: 0.85; padding: 10px;">
+                Nenhum horário futuro encontrado para este telefone.
+            </p>
+        `;
+        return;
+    }
+
+    containerDestino.innerHTML = agendamentos.map(item => `
+        <div style="border: 1px solid rgba(255,255,255,0.2); border-radius: 10px; padding: 12px 15px; margin-bottom: 10px; text-align: left;">
+            <div style="font-weight: 600; font-size: 1rem;">📅 ${item.data} às ${item.hora}</div>
+            <div style="font-size: 0.9rem; opacity: 0.85; margin-top: 4px;">Barbeiro: ${item.barbeiro}</div>
+        </div>
+    `).join('');
+}
+
+// ==========================================
+// 6. GATILHO AUTOMÁTICO NO CAMPO DE TELEFONE
+// ==========================================
+const inputTelefoneCliente = document.getElementById('telefone-cliente');
+const boxAvisoExistente = document.getElementById('aviso-agendamento-existente');
+let ultimoTelefoneVerificado = '';
+let agendamentosEncontradosCache = [];
+
+async function verificarHorarioAoDigitar(forcarVerificacao = false) {
+    const telLimpo = inputTelefoneCliente.value.replace(/\D/g, '');
+
+    // Dispara automaticamente ao completar 11 dígitos (DDD + 9 dígitos) ou ao sair do campo com 10+
+    const prontoParaBuscar = telLimpo.length === 11 || (forcarVerificacao && telLimpo.length >= 10);
+    if (!prontoParaBuscar || telLimpo === ultimoTelefoneVerificado) {
+        return;
+    }
+
+    ultimoTelefoneVerificado = telLimpo;
+
+    try {
+        const dados = await buscarAgendamentosPorTelefone(telLimpo);
+        if (dados.sucesso && dados.agendamentos.length > 0) {
+            agendamentosEncontradosCache = dados.agendamentos;
+            const proximo = dados.agendamentos[0]; // Já vem ordenado pelo mais próximo no SQL
+
+            document.getElementById('texto-aviso-existente').innerHTML = `
+                Você já tem um horário marcado para o dia <strong>${proximo.data}</strong> às <strong>${proximo.hora}</strong> com <strong>${proximo.barbeiro}</strong>. Deseja manter esse horário ou agendar um novo?
+            `;
+            boxAvisoExistente.style.display = 'block';
+        } else {
+            boxAvisoExistente.style.display = 'none';
+        }
+    } catch (erro) {
+        console.error("Erro na verificação automática de telefone:", erro);
+    }
+}
+
+inputTelefoneCliente.addEventListener('input', () => verificarHorarioAoDigitar(false));
+inputTelefoneCliente.addEventListener('blur', () => verificarHorarioAoDigitar(true));
+
+// Botão 1 do aviso: "Manter meu horário atual" -> leva direto para o resumo dos horários dele
+document.getElementById('btn-manter-horario').addEventListener('click', function() {
+    abrirTelaConsulta(inputTelefoneCliente.value, agendamentosEncontradosCache);
+});
+
+// Botão 2 do aviso: "Agendar um novo horário mesmo assim" -> fecha o aviso e libera o formulário
+document.getElementById('btn-continuar-novo').addEventListener('click', function() {
+    boxAvisoExistente.style.display = 'none';
+});
+
+// ==========================================
+// 7. SEÇÃO DE CONSULTA MANUAL DE HORÁRIOS
+// ==========================================
+const secaoConsulta = document.getElementById('secao-consulta');
+const inputTelefoneConsulta = document.getElementById('telefone-consulta');
+const resultadoConsulta = document.getElementById('resultado-consulta');
+
+// Aplica máscara de telefone também no campo da consulta
+inputTelefoneConsulta.addEventListener('input', function() {
+    let v = this.value.replace(/\D/g, '').slice(0, 11);
+    if (v.length > 6) {
+        this.value = `(${v.slice(0, 2)}) ${v.slice(2, 7)}-${v.slice(7)}`;
+    } else if (v.length > 2) {
+        this.value = `(${v.slice(0, 2)}) ${v.slice(2)}`;
+    } else if (v.length > 0) {
+        this.value = `(${v}`;
+    }
+});
+
+function abrirTelaConsulta(telefoneInicial = '', listaPreCarregada = null) {
+    document.getElementById('titulo-pagina').textContent = 'Meus Agendamentos';
+    document.getElementById('subtitulo-pagina').textContent = 'Digite seu telefone para ver os horários marcados.';
+    boxAvisoExistente.style.display = 'none';
+    formAgendar.style.display = 'none';
+    document.getElementById('rodape-consulta').style.display = 'none';
+    secaoConsulta.style.display = 'block';
+
+    if (telefoneInicial) {
+        inputTelefoneConsulta.value = telefoneInicial;
+    }
+    if (listaPreCarregada) {
+        renderizarListaAgendamentos(listaPreCarregada, resultadoConsulta);
+    }
+}
+
+document.getElementById('btn-abrir-consulta').addEventListener('click', function() {
+    abrirTelaConsulta();
+});
+
+document.getElementById('btn-voltar-agendar').addEventListener('click', function() {
+    document.getElementById('titulo-pagina').textContent = 'Agendar Horário';
+    document.getElementById('subtitulo-pagina').textContent = 'Preencha os seus dados para agendar o horário.';
+    secaoConsulta.style.display = 'none';
+    resultadoConsulta.innerHTML = '';
+    formAgendar.style.display = 'block';
+    document.getElementById('rodape-consulta').style.display = 'block';
+});
+
+document.getElementById('btn-buscar-horarios').addEventListener('click', async function() {
+    const telLimpo = inputTelefoneConsulta.value.replace(/\D/g, '');
+    if (telLimpo.length < 10) {
+        alert("Digite um número de telefone válido com DDD.");
+        return;
+    }
+
+    const btnBuscar = this;
+    btnBuscar.textContent = 'Buscando...';
+    btnBuscar.disabled = true;
+
+    try {
+        const dados = await buscarAgendamentosPorTelefone(telLimpo);
+        if (dados.sucesso) {
+            renderizarListaAgendamentos(dados.agendamentos, resultadoConsulta);
+        } else {
+            alert(dados.mensagem || "Erro ao consultar horários.");
+        }
+    } catch (erro) {
+        console.error("Erro na consulta manual:", erro);
+        alert("Erro de conexão ao consultar horários.");
+    } finally {
+        btnBuscar.textContent = 'Buscar meus horários';
+        btnBuscar.disabled = false;
+    }
+});
