@@ -190,7 +190,7 @@ if (formAgendar) {
                 if (telBarbeiroLimpo) {
                     const numeroWhatsapp = telBarbeiroLimpo.startsWith('55') ? telBarbeiroLimpo : `55${telBarbeiroLimpo}`;
                     const texto = `Olá! Agendei meu horário com você na ${nomeBarbeiro} para o dia *${dataFormatada}* às *${hora}*.`;
-                    btnWhatsapp.href = `https://wa.me/${numeroWhats}?text=${encodeURIComponent(texto)}`;
+                    btnWhatsapp.href = `https://wa.me/${numeroWhatsapp}?text=${encodeURIComponent(texto)}`;
                     btnWhatsapp.style.display = 'inline-block';
                 } else {
                     btnWhatsapp.style.display = 'none';
