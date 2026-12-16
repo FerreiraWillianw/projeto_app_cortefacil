@@ -643,5 +643,127 @@ if (btnSalvarPerfil) {
 }
 
 
+// =========================================================
+// LÓGICA DE BLOQUEIO DE DATAS ESPECÍFICAS (FERIADOS / FOLGAS)
+// =========================================================
+const inputDataBloqueio = document.getElementById('input-data-bloqueio');
+const inputMotivoBloqueio = document.getElementById('input-motivo-bloqueio');
+const btnAdicionarBloqueio = document.getElementById('btn-adicionar-bloqueio');
+const listaDatasBloqueadas = document.getElementById('lista-datas-bloqueadas');
+let calendarioBloqueio;
+
+if (inputDataBloqueio) {
+    calendarioBloqueio = flatpickr(inputDataBloqueio, {
+        minDate: "today",
+        locale: "pt",
+        dateFormat: "Y-m-d",
+        altInput: true,
+        altFormat: "d/m/Y",
+        disableMobile: "true"
+    });
+}
+
+async function carregarDatasBloqueadas() {
+    if (!listaDatasBloqueadas) return;
+
+    try {
+        const resposta = await fetch(`${BASE_URL}/api/barbeiros/${ID_BARBEIRO}/disponibilidade`);
+        const dados = await resposta.json();
+
+        if (dados.sucesso) {
+            renderizarDatasBloqueadas(dados.bloqueios || []);
+        }
+    } catch (erro) {
+        console.error("Erro ao carregar datas bloqueadas:", erro);
+    }
+}
+
+function renderizarDatasBloqueadas(bloqueios) {
+    if (!bloqueios || bloqueios.length === 0) {
+        listaDatasBloqueadas.innerHTML = '<p style="font-size: 13px; color: #64748b;">Nenhuma data específica bloqueada no momento.</p>';
+        return;
+    }
+
+    listaDatasBloqueadas.innerHTML = bloqueios.map(item => `
+        <div style="display: flex; justify-content: space-between; align-items: center; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 14px;">
+            <div>
+                <strong style="color: #1e293b;">📅 ${item.data_br}</strong>
+                ${item.motivo ? `<span style="font-size: 13px; color: #64748b; margin-left: 8px;">— ${item.motivo}</span>` : ''}
+            </div>
+            <button type="button" onclick="removerBloqueioData(${item.id})" 
+                    style="background: #fee2e2; color: #dc2626; border: none; border-radius: 6px; padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer;">
+                Desbloquear
+            </button>
+        </div>
+    `).join('');
+}
+
+if (btnAdicionarBloqueio) {
+    btnAdicionarBloqueio.addEventListener('click', async function() {
+        const dataSelecionada = inputDataBloqueio.value;
+        const motivo = inputMotivoBloqueio.value;
+
+        if (!dataSelecionada) {
+            alert("Escolha uma data no calendário antes de bloquear.");
+            return;
+        }
+
+        btnAdicionarBloqueio.disabled = true;
+        btnAdicionarBloqueio.textContent = "Bloqueando...";
+
+        try {
+            const resposta = await fetch(`${BASE_URL}/api/barbeiros/${ID_BARBEIRO}/bloqueios`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ data: dataSelecionada, motivo: motivo })
+            });
+
+            const dados = await resposta.json();
+
+            if (dados.sucesso) {
+                let avisoExtra = "";
+                if (dados.clientes_afetados > 0) {
+                    avisoExtra = `\n\n⚠️ Atenção: você já possui ${dados.clientes_afetados} agendamento(s) pendente(s) neste dia. Verifique sua agenda para avisar ou desmarcar.`;
+                }
+                alert("✅ " + dados.mensagem + avisoExtra);
+
+                calendarioBloqueio.clear();
+                inputMotivoBloqueio.value = '';
+                carregarDatasBloqueadas();
+            } else {
+                alert("❌ " + dados.mensagem);
+            }
+        } catch (erro) {
+            console.error("Erro ao bloquear data:", erro);
+            alert("Erro de comunicação com o servidor.");
+        } finally {
+            btnAdicionarBloqueio.disabled = false;
+            btnAdicionarBloqueio.textContent = "+ Bloquear Data";
+        }
+    });
+}
+
+async function removerBloqueioData(bloqueioId) {
+    if (!confirm("Deseja realmente liberar esta data novamente?")) return;
+
+    try {
+        const resposta = await fetch(`${BASE_URL}/api/bloqueios/${bloqueioId}`, {
+            method: 'DELETE'
+        });
+        const dados = await resposta.json();
+
+        if (dados.sucesso) {
+            carregarDatasBloqueadas();
+        } else {
+            alert("Erro: " + dados.mensagem);
+        }
+    } catch (erro) {
+        console.error("Erro ao remover bloqueio:", erro);
+    }
+}
+
+// Chama o carregamento junto com a abertura da página
+carregarDatasBloqueadas();
+
 
 
