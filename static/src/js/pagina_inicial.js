@@ -135,7 +135,7 @@ async function carregarMinhaAgenda() {
             url += `&data=${dataFiltrada}`;
         }
 
-        const resposta = await fetch(url);
+        const resposta = await fetch(url, { cache: 'no-store' });
         const dados = await resposta.json();
 
         if (dados.sucesso) {
@@ -764,6 +764,12 @@ async function removerBloqueioData(bloqueioId) {
 
 // Chama o carregamento junto com a abertura da página
 carregarDatasBloqueadas();
+
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+        carregarMinhaAgenda();
+    }
+});
 
 
 
