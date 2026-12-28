@@ -603,7 +603,7 @@ def listar_agendamentos_barbeiro(barbeiro_id):
             valores.append(filtro_data)
         else:
             # Se não enviar data, por padrão busca de hoje para a frente
-            comando_sql += " AND data_agendamento >= CURRENT_DATE"
+            comando_sql += " AND data_agendamento >= (NOW() AT TIME ZONE 'America/Sao_Paulo')::date"
 
         # 2. Aplicar filtro de STATUS
         if filtro_status and filtro_status != 'todos':
